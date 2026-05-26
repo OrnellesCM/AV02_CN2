@@ -4,7 +4,8 @@ Avaliação 02 - Computação em nuvem 2
 ## Publicação na web
 - Azure App Service ->[ornellesp2cn2.azurewebsites.net](https://ornellesp2cn2.azurewebsites.net)
 - Azure VM -> [20.94.61.203:3000](http://20.94.61.203:3000)
-- Gateway de aplicativo -> [4.153.214.139](http://4.153.214.139)
+- Gateway de Aplicativo -> [4.153.214.139](http://4.153.214.139)
+Ao acessar através do GW de Aplicativo, o comportamento esperado é que haja uma alternância entre os servidores da aplicação [OrnellesSyncVM1 | OrnellesSyncVM2]. Observe o título!
 
 ## Descrição
 A aplicação é um serviço de sincronização de arquivos entre o Google Drive e Azure Blob Storage!
