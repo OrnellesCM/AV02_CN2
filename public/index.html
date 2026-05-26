@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GDrive → Azure Sync</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root{
+      --bg:#f4f6f9;--surface:#fff;--surfaceSoft:#f8fafc;--border:#e2e8f0;--text:#1e293b;--textDim:#64748b;
+      --gdrive:#0d9488;--azure:#2563eb;--success:#16a34a;--danger:#dc2626;--warn:#d97706;--radius:12px;--shadow:0 1px 3px rgba(15,23,42,.08);
+      --log-line-h:1.375rem;
+      --log-visible:3;
+      --log-pad-y:10px;
+      --log-area-max:calc(var(--log-visible) * var(--log-line-h) + var(--log-pad-y) * 2);
+      --file-card-h:11.8125rem;
+      --file-grid-gap:12px;
+      --file-list-pad:14px;
+      --file-visible-rows:4;
+      --file-list-max:calc(var(--file-visible-rows) * var(--file-card-h) + (var(--file-visible-rows) - 1) * var(--file-grid-gap) + var(--file-list-pad) * 2);
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{height:100%;background:var(--bg);color:var(--text);font-family:Inter,sans-serif}
+    #app{min-height:100vh;display:grid;grid-template-rows:auto auto auto auto auto;gap:12px;padding:12px;align-content:start}
+    header{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .logo{font-size:19px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+    .logo .g{color:var(--gdrive)} .logo .a{color:var(--azure)} .logo .s{color:var(--textDim);margin:0 4px}
+    .config-pill{background:var(--surfaceSoft);border:1px solid var(--border);border-radius:12px;padding:8px 12px;color:var(--textDim);font-size:12px;line-height:1.45;flex:1;min-width:200px}
+    .config-pill strong{color:var(--text);font-weight:600}
+    .config-pill .cfg-sep{margin:0 6px;color:#cbd5e1}
+    #app-title{display:block;font-size:17px;font-weight:700;color:var(--text);letter-spacing:-.02em}
+    .logo-sub{font-size:13px;font-weight:600;margin-top:2px}
+    .header-actions{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
+    .btn{border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);cursor:pointer;padding:10px 14px;min-height:42px;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;transition:.15s;position:relative;overflow:hidden}
+    .btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:var(--shadow)} .btn:disabled{opacity:.45;cursor:not-allowed}
+    .btn-sync{border-color:rgba(13,148,136,.35);color:var(--gdrive)} .btn-download{border-color:rgba(37,99,235,.35);color:var(--azure)}
+    .btn-delete,.btn-clear{border-color:rgba(220,38,38,.35);color:var(--danger)}
+    .btn-clear-logs{border-color:rgba(100,116,139,.35);color:var(--textDim)}
+    .btn-clear-logs:hover:not(:disabled){border-color:rgba(100,116,139,.55);color:var(--text)}
+    .sync-progress{position:absolute;inset:0 auto 0 0;width:0%;background:rgba(13,148,136,.14);transition:width .25s}
+    .mobile-tabs{display:none;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:6px;gap:6px}
+    .tab-btn{flex:1;border:none;background:transparent;border-radius:10px;min-height:40px;font-weight:600;color:var(--textDim);cursor:pointer}
+    .tab-btn.active{background:var(--surfaceSoft);color:var(--text);border:1px solid var(--border)}
+    .panels{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+    .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;max-height:calc(var(--file-list-max) + 3rem)}
+    .panel-header{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+    .panel-title{font-size:14px;font-weight:700}.panel-title.gdrive{color:var(--gdrive)}.panel-title.azure{color:var(--azure)}
+    .panel-meta{margin-left:auto;color:var(--textDim);font-size:12px}
+    .file-list{overflow-y:auto;padding:var(--file-list-pad);max-height:var(--file-list-max);flex-shrink:0}
+    .file-list::-webkit-scrollbar,#log-inner::-webkit-scrollbar{width:6px}
+    .file-list::-webkit-scrollbar-thumb,#log-inner::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+    .file-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+    .file-card{border:1px solid var(--border);border-radius:12px;background:#fff;padding:10px;cursor:pointer;transition:.15s;display:grid;grid-template-rows:100px auto auto;gap:8px}
+    .file-card:hover{box-shadow:var(--shadow);transform:translateY(-1px)}
+    .file-card.selected.gdrive{border-color:rgba(13,148,136,.55);box-shadow:0 0 0 2px rgba(13,148,136,.16)}
+    .file-card.selected.azure{border-color:rgba(37,99,235,.55);box-shadow:0 0 0 2px rgba(37,99,235,.16)}
+    .file-thumb{border-radius:10px;background:var(--surfaceSoft);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .file-thumb img,.file-thumb video{width:100%;height:100%;object-fit:cover;display:block}
+    .file-name{font-size:13px;font-weight:600;line-height:1.35;min-height:36px;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .file-meta{font-size:11.5px;color:var(--textDim);display:flex;justify-content:space-between;gap:8px}
+    .state-box{min-height:calc(var(--file-visible-rows) * var(--file-card-h) + (var(--file-visible-rows) - 1) * var(--file-grid-gap));display:grid;place-content:center;text-align:center;color:var(--textDim);gap:10px;padding:16px}
+    .state-box .icon-wrap{width:58px;height:58px;margin:0 auto;border:1px solid var(--border);border-radius:16px;background:var(--surfaceSoft);display:grid;place-items:center}
+    .state-box .title{font-weight:700;font-size:14px;color:var(--text)}
+    .spinner{width:22px;height:22px;border:2px solid var(--border);border-top-color:var(--azure);border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+    #log-bar{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);max-height:0;overflow:hidden;transition:max-height .2s ease}
+    #log-bar.open{max-height:var(--log-area-max)}
+    #log-inner{padding:var(--log-pad-y) 14px;max-height:var(--log-area-max);overflow-y:auto;font-family:"JetBrains Mono",monospace;font-size:12px;line-height:var(--log-line-h);color:var(--textDim)}
+    .log-entry{display:flex;gap:8px;align-items:baseline;min-height:var(--log-line-h);padding:0}.ts{color:#94a3b8;flex-shrink:0}.log-entry.success{color:var(--success)}.log-entry.error{color:var(--danger)}.log-entry.warn{color:var(--warn)}.log-entry.done{color:var(--gdrive)}
+    footer{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .selection-label{font-size:12px;color:var(--textDim);background:var(--surfaceSoft);border:1px solid var(--border);border-radius:999px;padding:8px 12px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #toast-container{position:fixed;right:16px;bottom:16px;z-index:999;display:grid;gap:8px}
+    .toast{background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:10px 12px;font-size:13px}
+    .toast.success{border-color:rgba(22,163,74,.35);color:var(--success)}.toast.error{border-color:rgba(220,38,38,.35);color:var(--danger)}.toast.warn{border-color:rgba(217,119,6,.35);color:var(--warn)}
+    #modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;place-items:center;z-index:998}#modal-bg.open{display:grid}
+    #modal{width:min(420px,92vw);background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 15px 35px rgba(15,23,42,.2);padding:18px}
+    #modal h3{font-size:16px;margin-bottom:8px}#modal p{color:var(--textDim);font-size:14px;line-height:1.5;margin-bottom:16px}.modal-actions{display:flex;justify-content:flex-end;gap:8px}
+    @media (max-width:900px){#app{padding:10px}.panels{grid-template-columns:1fr}.mobile-tabs{display:flex}.panel{display:none}.panel.active{display:flex}}
+    @media (max-width:480px){.header-actions{width:100%;margin-left:0}.header-actions .btn{flex:1;justify-content:center}.file-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}footer{position:sticky;bottom:8px}#toast-container{right:10px;left:10px}.config-pill{width:100%;min-width:0}.cfg-sep{display:none}.config-pill span{display:block;margin-top:2px}}
+  </style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">
+      <span id="app-title">GDrive → Azure Sync</span>
+      <div class="logo-sub"><span class="g">GDrive</span><span class="s"> → </span><span class="a">Azure</span></div>
+    </div>
+    <div class="config-pill" id="config-pill">
+      <span>Pasta <strong id="cfg-folder">—</strong></span><span class="cfg-sep">·</span>
+      <span>Container <strong id="cfg-container">—</strong></span><span class="cfg-sep">·</span>
+      <span>Conta <strong id="cfg-account">—</strong></span>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="btn-list" onclick="listAll()"><i data-lucide="list"></i>Listar arquivos</button>
+      <button class="btn btn-sync" id="btn-sync" onclick="syncFiles()"><div class="sync-progress" id="sync-bar"></div><i data-lucide="refresh-cw"></i><span style="position:relative">Sincronizar</span></button>
+    </div>
+  </header>
+  <div class="mobile-tabs">
+    <button class="tab-btn active" id="tab-gdrive" onclick="setMobilePanel('gdrive')">Google Drive</button>
+    <button class="tab-btn" id="tab-azure" onclick="setMobilePanel('azure')">Azure Blob</button>
+  </div>
+  <div class="panels">
+    <div class="panel active" id="panel-gdrive">
+      <div class="panel-header"><i data-lucide="hard-drive" style="color:var(--gdrive)"></i><span class="panel-title gdrive">Google Drive</span><span class="panel-meta" id="gdrive-count"></span></div>
+      <div class="file-list" id="gdrive-list"></div>
+    </div>
+    <div class="panel" id="panel-azure">
+      <div class="panel-header"><i data-lucide="cloud" style="color:var(--azure)"></i><span class="panel-title azure">Azure Blob Storage</span><span class="panel-meta" id="azure-count"></span></div>
+      <div class="file-list" id="azure-list"></div>
+    </div>
+  </div>
+  <div id="log-bar"><div id="log-inner"></div></div>
+  <footer>
+    <div class="selection-label" id="selection-label">— nenhum arquivo selecionado —</div>
+    <button class="btn btn-download" id="btn-download" disabled onclick="downloadSelected()"><i data-lucide="download"></i>Baixar</button>
+    <button class="btn btn-delete" id="btn-delete" disabled onclick="deleteSelected()"><i data-lucide="trash-2"></i>Excluir do Azure</button>
+    <button class="btn btn-clear" id="btn-clear" onclick="clearAzure()"><i data-lucide="x-circle"></i>Limpar Azure</button>
+    <button class="btn btn-clear-logs" id="btn-clear-logs" onclick="clearLogs()"><i data-lucide="eraser"></i>Limpar logs</button>
+  </footer>
+</div>
+<div id="modal-bg">
+  <div id="modal">
+    <h3 id="modal-title">Confirmar ação</h3>
+    <p id="modal-body">Esta ação não pode ser desfeita.</p>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-clear" id="modal-confirm">Confirmar</button>
+    </div>
+  </div>
+</div>
+<div id="toast-container"></div>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>
+let selection = null, gdriveFiles = [], azureBlobs = [], syncing = false;
+const activateIcons = () => window.lucide?.createIcons && window.lucide.createIcons();
+
+function applyConfig(cfg) {
+  document.getElementById('cfg-folder').textContent = cfg.gdriveFolder || '(not set)';
+  document.getElementById('cfg-container').textContent = cfg.azureContainer || '(not set)';
+  document.getElementById('cfg-account').textContent = cfg.azureAccount || '(not set)';
+  const title = cfg.appTitle || 'GDrive → Azure Sync';
+  document.getElementById('app-title').textContent = title;
+  document.title = title;
+}
+
+async function loadConfig() {
+  try {
+    const cfg = await api('/api/config');
+    applyConfig(cfg);
+  } catch (e) {
+    const pill = document.getElementById('config-pill');
+    if (pill) pill.insertAdjacentHTML('beforeend', ` <span style="color:var(--danger)">(${escHtml(e.message)})</span>`);
+  }
+}
+
+(async () => {
+  renderState('gdrive-list', 'Google Drive', 'Clique em "Listar arquivos" para carregar a pasta', 'folder-open');
+  renderState('azure-list', 'Azure Blob Storage', 'Clique em "Listar arquivos" para carregar o container', 'cloud');
+  await loadConfig();
+  activateIcons();
+})();
+function setMobilePanel(panel) {
+  document.getElementById('panel-gdrive').classList.toggle('active', panel === 'gdrive');
+  document.getElementById('panel-azure').classList.toggle('active', panel === 'azure');
+  document.getElementById('tab-gdrive').classList.toggle('active', panel === 'gdrive');
+  document.getElementById('tab-azure').classList.toggle('active', panel === 'azure');
+}
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (!r.ok) { let msg = `HTTP ${r.status}`; try { const j = await r.json(); msg = j.error || msg; } catch {} throw new Error(msg); }
+  return r.json();
+}
+async function listAll() {
+  clearSelection(); setLoading('gdrive-list'); setLoading('azure-list');
+  document.getElementById('gdrive-count').textContent = ''; document.getElementById('azure-count').textContent = '';
+  await Promise.allSettled([fetchGDrive(), fetchAzure()]); activateIcons();
+}
+async function fetchGDrive() {
+  try { const data = await api('/api/gdrive/files'); gdriveFiles = data.files || []; renderGDrive(); log('info', `Google Drive: ${gdriveFiles.length} arquivo(s) listado(s).`); }
+  catch (e) { showError('gdrive-list', e.message); log('error', `Google Drive: ${e.message}`); }
+}
+async function fetchAzure() {
+  try { const data = await api('/api/azure/blobs'); azureBlobs = data.blobs || []; renderAzure(); log('info', `Azure Blob Storage: ${azureBlobs.length} blob(s) listado(s).`); }
+  catch (e) { showError('azure-list', e.message); log('error', `Azure: ${e.message}`); }
+}
+function renderGDrive() {
+  const el = document.getElementById('gdrive-list');
+  document.getElementById('gdrive-count').textContent = `${gdriveFiles.length} item(s)`;
+  if (!gdriveFiles.length) return renderState('gdrive-list', 'Pasta vazia', 'Nenhum arquivo encontrado no Google Drive', 'folder');
+  el.innerHTML = `<div class="file-grid">${gdriveFiles.map(f => renderFileCard({ source:'gdrive', id:f.id, name:f.name, size:f.size, date:f.modifiedTime, mimeType:f.mimeType, isFolder:!!f.isFolder })).join('')}</div>`; activateIcons();
+}
+function renderAzure() {
+  const el = document.getElementById('azure-list');
+  document.getElementById('azure-count').textContent = `${azureBlobs.length} item(s)`;
+  if (!azureBlobs.length) return renderState('azure-list', 'Container vazio', 'Nenhum blob encontrado no Azure', 'archive');
+  el.innerHTML = `<div class="file-grid">${azureBlobs.map(b => renderFileCard({ source:'azure', name:b.name, size:b.size, date:b.lastModified, mimeType:b.contentType || '', isFolder:false })).join('')}</div>`; activateIcons();
+}
+function renderFileCard(file) {
+  const thumb = isPreviewable(file.mimeType, file.name, file.isFolder) ? renderPreview(file) : renderIconTile(file);
+  return `<article class="file-card ${file.source}" data-source="${file.source}" data-id="${file.id || ''}" data-name="${escHtml(file.name)}" onclick="selectCard(this, '${file.source}', ${file.id ? `'${file.id}'` : 'null'}, '${escJs(file.name)}')"><div class="file-thumb">${thumb}</div><div class="file-name" title="${escHtml(file.name)}">${escHtml(file.name)}</div><div class="file-meta"><span>${formatBytes(file.size)}</span><span>${formatDate(file.date)}</span></div></article>`;
+}
+function renderPreview(file) {
+  if (file.source === 'gdrive') return `<img loading="lazy" src="/api/gdrive/thumbnail/${file.id}" alt="${escHtml(file.name)}" onerror="previewFallback(this, '${escJs(file.mimeType || '')}', '${escJs(file.name)}')">`;
+  if ((file.mimeType || '').startsWith('video/')) return `<video muted preload="metadata" src="/api/azure/preview/${encodeURIComponent(file.name)}" onerror="previewFallback(this, '${escJs(file.mimeType || '')}', '${escJs(file.name)}')"></video>`;
+  return `<img loading="lazy" src="/api/azure/preview/${encodeURIComponent(file.name)}" alt="${escHtml(file.name)}" onerror="previewFallback(this, '${escJs(file.mimeType || '')}', '${escJs(file.name)}')">`;
+}
+function renderIconTile(file) { return `<i data-lucide="${iconNameForFile(file.mimeType, file.name, file.isFolder)}" style="width:34px;height:34px;color:#64748b"></i>`; }
+function previewFallback(el, mimeType, name) { const thumb = el.closest('.file-thumb'); if (!thumb) return; thumb.innerHTML = renderIconTile({ mimeType, name, isFolder: false }); activateIcons(); }
+function selectCard(el, source, id, name) {
+  document.querySelectorAll('.file-card.selected').forEach(r => r.classList.remove('selected'));
+  el.classList.add('selected'); selection = { source, id, name };
+  document.getElementById('selection-label').textContent = `[${source === 'gdrive' ? 'Drive' : 'Azure'}] ${name}`;
+  document.getElementById('btn-download').disabled = false; document.getElementById('btn-delete').disabled = source !== 'azure';
+}
+function clearSelection() {
+  selection = null; document.querySelectorAll('.file-card.selected').forEach(r => r.classList.remove('selected'));
+  document.getElementById('selection-label').textContent = '— nenhum arquivo selecionado —';
+  document.getElementById('btn-download').disabled = true; document.getElementById('btn-delete').disabled = true;
+}
+async function syncFiles() {
+  if (syncing) return;
+  syncing = true; const btn = document.getElementById('btn-sync'); const bar = document.getElementById('sync-bar');
+  btn.disabled = true; bar.style.width = '0%'; openLog(); log('info', 'Iniciando sincronização...'); let syncFinished = false;
+  try {
+    const es = new EventSource('/api/sync');
+    const finishSync = () => { syncFinished = true; es.close(); bar.style.width = '100%'; setTimeout(() => { bar.style.width = '0%'; btn.disabled = false; syncing = false; fetchAzure(); }, 1000); };
+    es.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'file_done') { bar.style.width = `${Math.round((msg.copied / msg.total) * 100)}%`; log('success', msg.message); return; }
+      if (msg.type === 'file_error') return log('error', msg.message);
+      if (msg.type === 'error') return log('error', msg.message);
+      if (msg.type === 'progress' || msg.type === 'info') return log('info', msg.message);
+      if (msg.type === 'done') { log('done', msg.message); toast(msg.message, 'success'); finishSync(); }
+    };
+    es.onerror = () => { if (syncFinished) return; log('error', 'Conexão SSE perdida.'); es.close(); btn.disabled = false; syncing = false; bar.style.width = '0%'; };
+  } catch (e) { log('error', e.message); btn.disabled = false; syncing = false; bar.style.width = '0%'; }
+}
+function downloadSelected() {
+  if (!selection) return;
+  const url = selection.source === 'gdrive' ? `/api/download/gdrive/${selection.id}` : `/api/download/azure/${encodeURIComponent(selection.name)}`;
+  const a = document.createElement('a'); a.href = url; a.download = selection.name; a.click(); log('info', `Download iniciado: ${selection.name}`);
+}
+function deleteSelected() {
+  if (!selection || selection.source !== 'azure') return;
+  confirm('Excluir arquivo', `Deseja excluir <strong>${escHtml(selection.name)}</strong> do Azure Blob Storage?<br>Esta ação não pode ser desfeita.`, async () => {
+    try { await api(`/api/azure/blob/${encodeURIComponent(selection.name)}`, { method: 'DELETE' }); toast(`"${selection.name}" excluído.`, 'success'); log('success', `Excluído: ${selection.name}`); clearSelection(); await fetchAzure(); }
+    catch (e) { toast(e.message, 'error'); log('error', e.message); }
+  });
+}
+function clearAzure() {
+  confirm('Limpar Azure Blob Storage', 'Isso vai excluir <strong>TODOS</strong> os blobs do container.<br>Esta ação é irreversível.', async () => {
+    try { const r = await api('/api/azure/clear', { method: 'DELETE' }); toast(r.message, 'success'); log('done', r.message); clearSelection(); await fetchAzure(); }
+    catch (e) { toast(e.message, 'error'); log('error', e.message); }
+  });
+}
+function confirm(title, body, onConfirm) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = body;
+  document.getElementById('modal-confirm').onclick = () => { closeModal(); onConfirm(); };
+  document.getElementById('modal-bg').classList.add('open');
+}
+function closeModal() { document.getElementById('modal-bg').classList.remove('open'); }
+document.getElementById('modal-bg').addEventListener('click', (e) => { if (e.target === document.getElementById('modal-bg')) closeModal(); });
+function openLog() { document.getElementById('log-bar').classList.add('open'); }
+function clearLogs() {
+  document.getElementById('log-inner').innerHTML = '';
+  document.getElementById('log-bar').classList.remove('open');
+  activateIcons();
+}
+function log(type, msg) {
+  openLog(); const inner = document.getElementById('log-inner'); const now = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+  const div = document.createElement('div'); div.className = `log-entry ${type}`; div.innerHTML = `<span class="ts">${now}</span>${escHtml(msg)}`; inner.appendChild(div); inner.scrollTop = inner.scrollHeight;
+}
+function toast(msg, type = 'info') { const c = document.getElementById('toast-container'); const t = document.createElement('div'); t.className = `toast ${type}`; t.textContent = msg; c.appendChild(t); setTimeout(() => t.remove(), 4200); }
+function setLoading(elId) { document.getElementById(elId).innerHTML = `<div class="state-box"><div class="spinner"></div><div class="title">Carregando...</div></div>`; }
+function showError(elId, msg) { document.getElementById(elId).innerHTML = `<div class="state-box"><div class="icon-wrap"><i data-lucide="alert-triangle"></i></div><div class="title">Erro</div><div>${escHtml(msg)}</div></div>`; activateIcons(); }
+function renderState(elId, title, sub, iconName) { document.getElementById(elId).innerHTML = `<div class="state-box"><div class="icon-wrap"><i data-lucide="${iconName}"></i></div><div class="title">${escHtml(title)}</div><div>${escHtml(sub)}</div></div>`; activateIcons(); }
+function isPreviewable(mimeType = '', fileName = '', isFolder = false) {
+  if (isFolder) return false;
+  const ext = (fileName.split('.').pop() || '').toLowerCase();
+  return mimeType.startsWith('image/') || mimeType.startsWith('video/') || ['png','jpg','jpeg','gif','webp','bmp','svg','mp4','webm','mov','m4v'].includes(ext);
+}
+function iconNameForFile(mimeType = '', fileName = '', isFolder = false) {
+  if (isFolder) return 'folder';
+  const ext = (fileName.split('.').pop() || '').toLowerCase();
+  if (mimeType.startsWith('image/') || ['png','jpg','jpeg','gif','webp','svg'].includes(ext)) return 'image';
+  if (mimeType.startsWith('video/') || ['mp4','mov','avi','mkv','webm'].includes(ext)) return 'film';
+  if (mimeType.startsWith('audio/') || ['mp3','wav','flac'].includes(ext)) return 'music';
+  if (mimeType.includes('pdf') || ext === 'pdf') return 'file-text';
+  if (['zip','rar','7z','gz','tar'].includes(ext)) return 'archive';
+  if (['xls','xlsx','csv'].includes(ext)) return 'sheet';
+  if (['doc','docx'].includes(ext)) return 'file-signature';
+  return 'file';
+}
+function formatBytes(n) { if (!n || n === 0) return '—'; if (n < 1024) return `${n} B`; if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`; if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`; return `${(n / 1073741824).toFixed(2)} GB`; }
+function formatDate(d) { if (!d) return ''; return new Date(d).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit', year:'2-digit' }); }
+function escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+</script>
+</body>
+</html>
